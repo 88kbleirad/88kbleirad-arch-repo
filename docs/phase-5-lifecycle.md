@@ -95,10 +95,23 @@ Per-package object (stable, additive since Phase 4.4):
   "recommended_action": "none",
   "probe_ok": true,
   "probe_error": "",
+  "upstream_sha256": "",
+  "upstream_changelog": "",
   "checked_at": "2026-11-06T00:00:00Z",
   "note": "current matches"
 }
 ```
+
+`upstream_sha256` / `upstream_changelog` are populated for local payload
+packages: when the PKGBUILD `source` is a GitHub release asset named
+`<pkg>-<ver>-frames.tar.zst` (e.g. the `sources` release tag of this
+repository), `check-updates.sh` probes that release tag, ranks matching
+assets with `vercmp`, takes the checksum from the GitHub asset `digest`
+(`sha256:<hex>`, never guessed), and reads an optional sibling
+`<pkg>-<ver>.changelog` asset. Such packages are classified
+`package_type=local`, `source_kind=release-asset`. A missing digest keeps
+the record `UPDATE_AVAILABLE` but marks it `risk_level=high` with "sha256
+digest unavailable" so no checksum is invented.
 
 `probe_error` is `""` when the probe succeeded; otherwise it carries the
 classified failure reason (`missing`, `auth`, `network_error`, `timed_out`
@@ -127,6 +140,8 @@ Test-only environment variables (never set in production workflows):
 | `MOCK_PROBE_GITLAB_JSON` | GitLab tags mock |
 | `MOCK_PROBE_NPM_JSON` / `MOCK_PROBE_NPM_STATUS` | npm registry mock body/status (404/403/429/5xx) |
 | `MOCK_PROBE_HTTP_STATUS` | generic HEAD mock |
+| `MOCK_PROBE_PAYLOAD_RELEASE_JSON` / `MOCK_PROBE_PAYLOAD_RELEASE_STATUS` | local payload release-by-tag mock body/status (404/403/200) |
+| `MOCK_PROBE_PAYLOAD_CHANGELOG_TEXT` | simulated sibling `<pkg>-<ver>.changelog` asset content |
 
 ## 6. Update proposals (Phase 5.2)
 
@@ -139,10 +154,25 @@ Test-only environment variables (never set in production workflows):
   - `<pkg>.md` — evidence-based proposal (versions, upstream reference,
     risk, validation evidence, required human review);
   - `proposal-plan.json` — machine-readable plan (branch, proposals, counts).
-- **Never** edits PKGBUILDs and never invents checksums; the documents state
-  that any checksum change must be verified by the maintainer.
-- Deterministic branch name: `update-proposal/<sha1-of-decision-set>` so
-  identical update sets reuse the same branch/PR (no duplicates).
+- **Never** invents checksums; the documents state that any checksum change
+  must be verified by the maintainer. For ordinary (non-local) packages it
+  never edits PKGBUILDs.
+- **Verified local payload bumps** (Phase 5.3): for a decision record with
+  `package_type=local`, `update_type=UPDATE_AVAILABLE`, valid `pkgver`
+  charset, 64-hex `upstream_sha256` (release asset digest) and
+  `source_reference=<pkg>-<ver>-frames.tar.zst`, the `--push` proposal
+  branch also edits that package: `pkgver`/`pkgrel=1`/`sha256sums` in
+  `PKGBUILD`, the matching `.SRCINFO` fields, and prepends one
+  `<pkg> <ver>-1 (date)` entry to `<pkg>.changelog` (content from the
+  `upstream_changelog` asset when present, otherwise the verified asset
+  name + sha256). The strict staging allowlist only permits
+  `docs/update-proposals/*` plus those three files of the bumped package.
+  Offline/dry-run/fixture runs never touch package files; without a
+  verified checksum the proposal stays docs-only.
+- Deterministic branch name: `update-proposal/<sha1-of-decision-set>` where
+  the hash covers only stable identity fields (package, update_type,
+  upstream_version, source_reference, upstream_sha256) — volatile fields
+  (checked_at, note) do not change the branch/PR identity.
 - `--push` requires `GH_TOKEN`, `--repo`, and is only used by the gated
   workflow job. `--dry-run` prints the plan and touches nothing.
 - **Permission model**: the real capability check is the operation itself
@@ -187,6 +217,9 @@ Two modes, both isolated from genuine proposals:
 
 - `detect` job runs lifecycle detection (read-only) and uploads
   `update-report.json`.
+- For local payload packages the report carries the verified checksum and
+  optional changelog asset content; merged proposal PRs still require a
+  separate release workflow dispatch to publish.
 - `propose` job runs only when `open-pr=true` is dispatched by the owner
   (manual). It has scoped `contents: write` + `pull-requests: write`
   permissions and never merges; merging is a human action.

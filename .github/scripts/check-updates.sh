@@ -42,6 +42,12 @@
 #     MOCK_PROBE_NPM_JSON=<json>    simulated npm registry response body
 #     MOCK_PROBE_NPM_STATUS=<n>     simulated npm registry HTTP status
 #     MOCK_PROBE_HTTP_STATUS=<n>    generic HTTP status for HEAD probes
+#     MOCK_PROBE_PAYLOAD_RELEASE_JSON=<json>   simulated GitHub release
+#                                 (by tag) response for local payload assets
+#     MOCK_PROBE_PAYLOAD_RELEASE_STATUS=<n>    simulated HTTP status for the
+#                                 payload release probe (404/403/200/...)
+#     MOCK_PROBE_PAYLOAD_CHANGELOG_TEXT=<text> simulated sibling
+#                                 <pkg>-<ver>.changelog asset content
 #
 # No credentials are logged. Unverified/temporary upstream failures are
 # reported as CHECK_FAILED, never as an update.
@@ -140,6 +146,32 @@ github_repo_meta() {
   else
     CURL_HTTP_CODE="$status"
     REPO_META="$(cat "$curltmp" 2>/dev/null)"
+  fi
+  rm -f "$curltmp"
+}
+
+# repo_release_meta <owner/repo> <tag> -> writes $PAYLOAD_RELEASE_META
+# (release JSON or empty) and $CURL_HTTP_CODE. No command substitution, so
+# the HTTP status survives for classification.
+repo_release_meta() {
+  local repo="$1" tag="$2" status curltmp
+  PAYLOAD_RELEASE_META=""
+  if [[ -n "${MOCK_PROBE_PAYLOAD_RELEASE_JSON:-}${MOCK_PROBE_PAYLOAD_RELEASE_STATUS:-}" ]]; then
+    CURL_HTTP_CODE="${MOCK_PROBE_PAYLOAD_RELEASE_STATUS:-200}"
+    [[ "$CURL_HTTP_CODE" == "200" ]] && PAYLOAD_RELEASE_META="${MOCK_PROBE_PAYLOAD_RELEASE_JSON:-}"
+    return 0
+  fi
+  curltmp="$(mktemp)"
+  status=$(curl -fsSL --connect-timeout "$TIMEOUT" --max-time "$TIMEOUT" \
+    -H "Accept: application/vnd.github+json" \
+    ${GH_TOKEN:+-H "Authorization: Bearer $GH_TOKEN"} \
+    -o "$curltmp" -w '%{http_code}' \
+    "https://api.github.com/repos/${repo}/releases/tags/${tag}" 2>/dev/null) || status="network_error"
+  if [[ "$status" == "network_error" ]]; then
+    CURL_HTTP_CODE="network_error"
+  else
+    CURL_HTTP_CODE="$status"
+    PAYLOAD_RELEASE_META="$(cat "$curltmp" 2>/dev/null)"
   fi
   rm -f "$curltmp"
 }
@@ -392,6 +424,7 @@ classify_pkg() {
   local pkg="$1" pkgbuild="$2" type_hint="${3:-}"
   local cur_ver cur_epoch cur_rel src_url package_type
   local upstream_url="" upstream_ver="" upstream_ref=""
+  local upstream_sha256="" upstream_changelog=""
   local result="UNKNOWN" risk="low" note=""
   local checked_at
   checked_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -431,8 +464,83 @@ classify_pkg() {
     *) source_kind="unsupported" ;;
   esac
 
+  # ---- local payload convention: <pkg>-<ver>-frames.tar.zst asset -------
+  # A local package whose source is a versioned payload asset of a GitHub
+  # release (e.g. the 'sources' release tag): the version is the highest
+  # vercmp-ranked asset name matching ${pkg}-<ver>-frames.tar.zst, the
+  # checksum comes from the GitHub asset digest (never guessed), and an
+  # optional sibling ${pkg}-<ver>.changelog asset supplies the change notes.
+  local payload_owner="" payload_repo="" payload_tag="" payload_asset=""
+  local is_payload=0
+  if [[ "$src_url" =~ ^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/(.+)$ ]]; then
+    payload_owner="${BASH_REMATCH[1]}"
+    payload_repo="${BASH_REMATCH[2]}"
+    payload_tag="${BASH_REMATCH[3]}"
+    payload_asset="${BASH_REMATCH[4]}"
+    if [[ "$payload_asset" == "${pkg}-"* && "$payload_asset" == *"-frames.tar.zst" ]]; then
+      is_payload=1
+    fi
+  fi
+
   # ---- probe upstream (read-only, timeout, never fail via curl) ---------
-  if [[ "$source_kind" == "git" ]]; then
+  if [[ "$is_payload" == "1" ]]; then
+    package_type="local"
+    source_kind="release-asset"
+    local rel_status best_ver best_name best_digest best_url
+    local aname adigest aurl ver cl_url
+    repo_release_meta "${payload_owner}/${payload_repo}" "$payload_tag"
+    rel_status="$CURL_HTTP_CODE"
+    if [[ -z "$PAYLOAD_RELEASE_META" ]]; then
+      case "$rel_status" in
+        404) result="UPSTREAM_UNAVAILABLE"; note="source release tag '${payload_tag}' not found (404)" ;;
+        403|429) result="CHECK_FAILED"; note="github API rate limited (${rel_status})" ;;
+        network_error) result="CHECK_FAILED"; note="github API unreachable" ;;
+        *) result="CHECK_FAILED"; note="source release probe returned no data (HTTP ${rel_status})" ;;
+      esac
+    else
+      best_ver=""; best_name=""; best_digest=""; best_url=""
+      while IFS=$'\t' read -r aname adigest aurl; do
+        [[ -n "$aname" ]] || continue
+        [[ "$aname" == "${pkg}-"*"-frames.tar.zst" ]] || continue
+        ver="${aname#"${pkg}-"}"
+        ver="${ver%-frames.tar.zst}"
+        [[ "$ver" =~ ^[0-9][A-Za-z0-9._+~-]*$ ]] || continue
+        if [[ -z "$best_ver" ]] || vercmp_greater "$ver" "$best_ver"; then
+          best_ver="$ver"; best_name="$aname"; best_digest="$adigest"; best_url="$aurl"
+        fi
+      done < <(printf '%s' "$PAYLOAD_RELEASE_META" \
+          | jq -r '.assets[]? | [(.name // ""), (.digest // ""), (.browser_download_url // "")] | @tsv' 2>/dev/null || true)
+      if [[ -z "$best_ver" ]]; then
+        result="CHECK_FAILED"; note="release tag '${payload_tag}' has no ${pkg}-<ver>-frames.tar.zst payload"
+      else
+        probe_ok="true"
+        upstream_ver="$best_ver"
+        upstream_ref="$best_name"
+        [[ -n "$best_url" ]] && upstream_url="$best_url"
+        if [[ "$best_digest" =~ ^sha256:([0-9a-f]{64})$ ]]; then
+          upstream_sha256="${BASH_REMATCH[1]}"
+        fi
+        if [[ -z "$cur_ver" ]] || vercmp_greater "$best_ver" "$cur_ver"; then
+          result="UPDATE_AVAILABLE"; risk="medium"; note="newer payload ${best_ver} (${best_name})"
+          cl_url="$(printf '%s' "$PAYLOAD_RELEASE_META" \
+              | jq -r --arg n "${pkg}-${best_ver}.changelog" '.assets[]? | select(.name == $n) | .browser_download_url' 2>/dev/null | head -n1 || true)"
+          if [[ -n "$cl_url" ]]; then
+            if [[ -n "${MOCK_PROBE_PAYLOAD_CHANGELOG_TEXT:-}" ]]; then
+              upstream_changelog="$MOCK_PROBE_PAYLOAD_CHANGELOG_TEXT"
+            else
+              upstream_changelog="$(curl -fsSL --connect-timeout "$TIMEOUT" --max-time "$TIMEOUT" "$cl_url" 2>/dev/null | head -c 8192 || true)"
+            fi
+          fi
+          if [[ -z "$upstream_sha256" ]]; then
+            risk="high"
+            note="${note}; sha256 digest unavailable from release asset metadata (manual review required)"
+          fi
+        else
+          result="UP_TO_DATE"; note="current matches/latest payload ${best_ver}"
+        fi
+      fi
+    fi
+  elif [[ "$source_kind" == "git" ]]; then
     local giturl heads head_sha
     # strip any VCS query/fragment metadata that is not part of the fetch
     # URL (e.g. `?signed` is a makepkg signature marker, `#branch=`,
@@ -642,9 +750,11 @@ classify_pkg() {
     --arg recommended_action "$([[ "$result" == "UPDATE_AVAILABLE" ]] && echo "review PR proposal" || echo "none")" \
     --argjson probe_ok "$probe_ok" \
     --arg probe_error "$probe_error" \
+    --arg upstream_sha256 "$upstream_sha256" \
+    --arg upstream_changelog "$upstream_changelog" \
     --arg checked_at "$checked_at" \
     --arg note "$note" \
-    '{package:$package, current_version:$current_version, current_epoch:$current_epoch, current_release:$current_release, upstream_version:$upstream_version, upstream_url:$upstream_url, update_type:$update_type, package_type:$package_type, source_kind:$source_kind, source_reference:$source_reference, rebuild_required:$rebuild_required, risk_level:$risk_level, recommended_action:$recommended_action, probe_ok:$probe_ok, probe_error:$probe_error, checked_at:$checked_at, note:$note}'
+    '{package:$package, current_version:$current_version, current_epoch:$current_epoch, current_release:$current_release, upstream_version:$upstream_version, upstream_url:$upstream_url, update_type:$update_type, package_type:$package_type, source_kind:$source_kind, source_reference:$source_reference, rebuild_required:$rebuild_required, risk_level:$risk_level, recommended_action:$recommended_action, probe_ok:$probe_ok, probe_error:$probe_error, upstream_sha256:$upstream_sha256, upstream_changelog:$upstream_changelog, checked_at:$checked_at, note:$note}'
 }
 
 # compatibility alias for older callers/tests

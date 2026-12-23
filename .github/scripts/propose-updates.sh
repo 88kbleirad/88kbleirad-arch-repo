@@ -9,8 +9,12 @@
 # Safety invariants:
 #   - proposals are ALWAYS derived from the verified lifecycle report
 #     (update-report.json); never from guessed data
-#   - PKGBUILDs are NEVER edited or generated here — the PR is a review
-#     proposal, not an automatic update
+#   - PKGBUILDs are NEVER edited or generated from guesses — the PR is a
+#     review proposal. The ONLY package edits are verified local payload
+#     UPDATE_AVAILABLE records (package_type=local, valid pkgver, 64-hex
+#     sha256 from the release asset digest, asset name <pkg>-<ver>-frames.tar.zst,
+#     PKGBUILD with changelog=): PKGBUILD pkgver/pkgrel/sha256sums, .SRCINFO
+#     and the <pkg>.changelog entry, applied on the proposal branch only.
 #   - checksums are never invented: if the report does not carry verified
 #     checksums, the proposal says so and CLASSIFIES it as manual review
 #   - no secrets, tokens, or credentials ever appear in proposals
@@ -90,8 +94,30 @@ DECISION_COUNT=$(jq 'length' <<<"$DECISIONS")
 UPDATES=$(jq -c '[.[] | select(.update_type == "UPDATE_AVAILABLE")]' "$REPORT")
 UPDATE_COUNT=$(jq 'length' <<<"$UPDATES")
 
-# deterministic branch: sha1 of the sorted decision set (package|state|upstream)
-BRANCH_KEY=$(printf '%s' "$DECISIONS" | jq -S -c . | sha1sum | awk '{print $1}')
+# local payload packages eligible for an automatic version bump on the
+# proposal branch: verified local package, UPDATE_AVAILABLE, valid pkgver
+# charset, verified 64-hex sha256 (from the release asset digest), and a
+# payload asset name matching <pkg>-<ver>-frames.tar.zst.
+LOCAL_BUMPS=$(jq -c '
+  [ .[] | select(
+      .package_type == "local"
+      and .update_type == "UPDATE_AVAILABLE"
+      and ((.upstream_version // "") | test("^[0-9][A-Za-z0-9._+~-]*$"))
+      and ((.upstream_sha256 // "") | test("^[0-9a-f]{64}$"))
+      and ((.source_reference // "") | length > 0)
+    ) ]
+' <<<"$DECISIONS")
+
+# deterministic branch: sha1 of the normalized decision set. Only stable
+# identity fields are hashed (timestamps/notes/recommended_action would make
+# the branch change on every rerun and duplicate the PR).
+BRANCH_KEY=$(jq -S -c '
+  [ .[] | {package, update_type,
+           upstream_version: (.upstream_version // ""),
+           source_reference: (.source_reference // ""),
+           upstream_sha256: (.upstream_sha256 // "")} ]
+  | sort_by(.package, .update_type, .upstream_version, .source_reference)
+' <<<"$DECISIONS" | sha1sum | awk '{print $1}')
 BRANCH="$BRANCH_STEM/$BRANCH_KEY"
 
 # PHASE 5.2 PR VALIDATION fixture (TEST ONLY, documentation-only payload)
@@ -196,6 +222,8 @@ while IFS= read -r rec; do
   ref=$(jq -r '.source_reference // "-"' <<<"$rec")
   note=$(jq -r '.note // "-"' <<<"$rec")
   url=$(jq -r '.upstream_url // "-"' <<<"$rec")
+  sha=$(jq -r '.upstream_sha256 // ""' <<<"$rec")
+  clog=$(jq -r '.upstream_changelog // ""' <<<"$rec")
 
   # validation evidence (never invented): version comparison + rebuild flag
   if [[ "$state" == "UPDATE_AVAILABLE" ]]; then
@@ -224,6 +252,15 @@ while IFS= read -r rec; do
     echo "- **requires rebuild**: \`$rebuild\`"
     echo "- **validation evidence**: $compare"
     echo "- **detail**: $note"
+    if [[ -n "$sha" ]]; then
+      echo "- **verified upstream sha256**: \`$sha\` (GitHub release asset digest)"
+    fi
+    if [[ -n "$clog" ]]; then
+      echo "- **upstream changelog**:"
+      echo
+      printf '%s\n' "$clog" | sed 's/^/    /'
+      echo
+    fi
     echo
     echo "## Required human review"
     echo
@@ -261,6 +298,82 @@ fi
 echo "[propose] generated $N proposal document(s) (staged)"
 echo "[propose] deterministic branch: $BRANCH"
 echo "[propose] update_count=$UPDATE_COUNT"
+
+# ---------------------------------------------------------------------------
+# local payload bump: apply a verified UPDATE_AVAILABLE to a local package
+# (PKGBUILD pkgver/pkgrel/sha256sums, .SRCINFO, changelog entry). Applied
+# ONLY on the real proposal branch; offline/dry-run/fixture runs never touch
+# package files.
+# ---------------------------------------------------------------------------
+apply_local_bump() { # <decision-record-json>; returns 0 when staged
+  local rec="$1" pkg newver newsha asset
+  local pkgbuild srcinfo clfile oldver oldver_re header date_str cl_text tmp line
+  pkg=$(jq -r '.package' <<<"$rec")
+  newver=$(jq -r '.upstream_version' <<<"$rec")
+  newsha=$(jq -r '.upstream_sha256' <<<"$rec")
+  asset=$(jq -r '.source_reference' <<<"$rec")
+  # strict validation: never write unvalidated data into tracked files
+  case "$pkg" in
+    ''|*/*|*..*|*[[:space:]]*) echo "[propose] WARN local bump skipped: unsafe package name" >&2; return 1 ;;
+  esac
+  [[ "$newver" =~ ^[0-9][A-Za-z0-9._+~-]*$ ]] || return 1
+  [[ "$newsha" =~ ^[0-9a-f]{64}$ ]] || return 1
+  [[ "$asset" == "${pkg}-${newver}-frames.tar.zst" ]] || {
+    echo "[propose] WARN local bump skipped for $pkg: asset '$asset' does not match ${pkg}-${newver}-frames.tar.zst" >&2
+    return 1
+  }
+  pkgbuild="$REPO_ROOT/$pkg/PKGBUILD"
+  srcinfo="$REPO_ROOT/$pkg/.SRCINFO"
+  clfile="$REPO_ROOT/$pkg/${pkg}.changelog"
+  [[ -f "$pkgbuild" ]] || { echo "[propose] WARN local bump skipped: $pkg/PKGBUILD missing" >&2; return 1; }
+  grep -q '^changelog=' "$pkgbuild" || {
+    echo "[propose] WARN local bump skipped for $pkg: PKGBUILD has no changelog= field" >&2
+    return 1
+  }
+  oldver=$(awk -F= '/^pkgver=/{gsub(/[ "\t]/,"",$2); print $2; exit}' "$pkgbuild")
+  [[ "$oldver" =~ ^[0-9][A-Za-z0-9._+~-]*$ && "$oldver" != "$newver" ]] || return 1
+  oldver_re=$(printf '%s' "$oldver" | sed 's/[][\\.*^$/]/\\&/g')
+  # PKGBUILD: pkgver, pkgrel reset, sha256sums, literal version in source line
+  sed -i -E "s|^pkgver=.*|pkgver=${newver}|" "$pkgbuild"
+  sed -i -E "s|^pkgrel=.*|pkgrel=1|" "$pkgbuild"
+  sed -i -E "s|^sha256sums=\(.*\)|sha256sums=('${newsha}')|" "$pkgbuild"
+  sed -i "s|${oldver_re}-frames\\.tar\\.zst|${newver}-frames.tar.zst|g" "$pkgbuild"
+  # .SRCINFO: makepkg expands variables, so the source filename carries the
+  # literal version; update the same fields.
+  if [[ -f "$srcinfo" ]]; then
+    sed -i -E "s|^([[:space:]]*)pkgver = .*|\1pkgver = ${newver}|" "$srcinfo"
+    sed -i -E "s|^([[:space:]]*)pkgrel = .*|\1pkgrel = 1|" "$srcinfo"
+    sed -i -E "s|^([[:space:]]*)sha256sums = .*|\1sha256sums = ${newsha}|" "$srcinfo"
+    sed -i "s|${oldver_re}-frames\\.tar\\.zst|${newver}-frames.tar.zst|g" "$srcinfo"
+  fi
+  # changelog: prepend one entry per new version (idempotent)
+  header="${pkg} ${newver}-1"
+  touch "$clfile"
+  if ! grep -q "^${header} " "$clfile"; then
+    date_str=$(jq -r '.checked_at // ""' <<<"$rec" | cut -c1-10)
+    [[ "$date_str" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || date_str="$(date -u +%Y-%m-%d)"
+    cl_text=$(jq -r '.upstream_changelog // ""' <<<"$rec")
+    if [[ -z "${cl_text//[[:space:]]/}" ]]; then
+      cl_text="Source payload updated: ${asset} (sha256 ${newsha})"
+    fi
+    tmp="$(mktemp)"
+    {
+      printf '%s (%s)\n' "$header" "$date_str"
+      while IFS= read -r line; do
+        [[ -z "${line//[[:space:]]/}" ]] && continue
+        # normalize: strip an existing leading bullet, emit one "  * " item
+        line=$(printf '%s' "$line" | sed -E 's/^[[:space:]]*\*[[:space:]]*//')
+        [[ -z "$line" ]] && continue
+        printf '  * %s\n' "$line"
+      done <<<"$cl_text"
+      echo
+      cat "$clfile"
+    } > "$tmp"
+    mv "$tmp" "$clfile"
+  fi
+  echo "[propose] local bump staged: $pkg $oldver -> $newver (pkgrel 1, sha256 ${newsha:0:12}...)"
+  return 0
+}
 
 if [[ "$PUSH" -eq 1 ]]; then
   if [[ "$DRY" -eq 1 ]]; then
@@ -311,9 +424,20 @@ if [[ "$PUSH" -eq 1 ]]; then
   cp -r "$STAGE/." "$OUTDIR/"
   git config user.name "github-actions[bot]"
   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+  LOCAL_BUMPED=()
+  if [[ -z "${FIXTURE_MARK:-}" ]]; then
+    while IFS= read -r rec; do
+      [[ -n "$rec" ]] || continue
+      if apply_local_bump "$rec"; then
+        LOCAL_BUMPED+=("$(jq -r '.package' <<<"$rec")")
+      fi
+    done < <(jq -c '.[]' <<<"$LOCAL_BUMPS")
+  fi
   # STRICT STAGING PATHSPEC: in fixture mode ONLY the validation namespace
-  # may be staged; in proposal mode ONLY docs/update-proposals/. Nothing
-  # else (no PKGBUILDs, packages.txt, workflows) can ever enter a commit.
+  # may be staged; in proposal mode ONLY docs/update-proposals/ plus the
+  # verified local-bump files (PKGBUILD/.SRCINFO/.changelog) of packages
+  # staged by apply_local_bump. Nothing else (other PKGBUILDs, packages.txt,
+  # workflows) can ever enter a commit.
   if [[ -n "${FIXTURE_MARK:-}" ]]; then
     # validation branch: the ONLY allowed path is the validation dir
     # (git ls-files emits repo-root-relative paths; normalize OUTDIR to
@@ -327,19 +451,50 @@ if [[ "$PUSH" -eq 1 ]]; then
     git add -- "${rel_outdir}"
   else
     git add -- "${OUTDIR}"
+    for p in "${LOCAL_BUMPED[@]}"; do
+      for f in PKGBUILD .SRCINFO "${p}.changelog"; do
+        [[ -e "$REPO_ROOT/$p/$f" ]] && git add -- "$p/$f"
+      done
+    done
   fi
-  # verify the staged diff touches only the intended root before committing
+  # verify the staged diff touches only the intended paths before committing
   staged_files="$(git diff --cached --name-only)"
   if [[ -z "$staged_files" ]]; then
     echo "[propose] no changes to commit (idempotent no-op)"
     exit 0
   fi
-  if ! grep -qE "^docs/update-proposals/" <<<"$staged_files"; then
-    echo "::error::staged files are outside docs/update-proposals/; refusing to commit" >&2
-    echo "$staged_files" >&2
-    exit 2
+  if [[ -n "${FIXTURE_MARK:-}" ]]; then
+    if ! grep -qE "^docs/update-proposals/" <<<"$staged_files"; then
+      echo "::error::staged files are outside docs/update-proposals/; refusing to commit" >&2
+      echo "$staged_files" >&2
+      exit 2
+    fi
+  else
+    disallowed=""
+    while IFS= read -r f; do
+      [[ -z "$f" ]] && continue
+      case "$f" in
+        docs/update-proposals/*) continue ;;
+      esac
+      ok_path=0
+      for p in "${LOCAL_BUMPED[@]}"; do
+        case "$f" in
+          "$p/PKGBUILD"|"$p/.SRCINFO"|"$p/$p.changelog") ok_path=1 ;;
+        esac
+      done
+      (( ok_path )) || disallowed+="$f"$'\n'
+    done <<<"$staged_files"
+    if [[ -n "$disallowed" ]]; then
+      echo "::error::staged files outside the allowed proposal paths; refusing to commit:" >&2
+      printf '%s' "$disallowed" >&2
+      exit 2
+    fi
   fi
-  git commit -q -m "docs(updates): update proposals for $DECISION_COUNT package(s)" || true
+  if [[ ${#LOCAL_BUMPED[@]} -gt 0 ]]; then
+    git commit -q -m "feat(updates): proposal + verified local bump for $(IFS=,; echo "${LOCAL_BUMPED[*]}")" || true
+  else
+    git commit -q -m "docs(updates): update proposals for $DECISION_COUNT package(s)" || true
+  fi
   if ! git push -q -u origin "$BRANCH" 2>"$WORKDIR/push.err"; then
     push_err="$(cat "$WORKDIR/push.err" 2>/dev/null)"
     case "$push_err" in
@@ -359,6 +514,11 @@ if [[ "$PUSH" -eq 1 ]]; then
 
   TITLE="Update proposals ($DECISION_COUNT package(s))"
   BODY="Automated update proposals (Phase 5.2). Review each proposal in docs/update-proposals/. No package sources modified; merging does NOT publish."
+  if [[ ${#LOCAL_BUMPED[@]} -gt 0 ]]; then
+    bumped_csv=$(IFS=,; echo "${LOCAL_BUMPED[*]}")
+    TITLE="Update proposals ($DECISION_COUNT package(s); bump: $bumped_csv)"
+    BODY="Automated update proposals (Phase 5.2). Review each proposal in docs/update-proposals/. Verified local payload bumps applied on this branch for: $bumped_csv (PKGBUILD pkgver/pkgrel/sha256sums, .SRCINFO, changelog). Merging this PR does NOT publish anything: dispatch the release workflow after merge."
+  fi
   if [[ -n "${FIXTURE_MARK:-}" ]]; then
     TITLE="[TEST] PR validation fixture: $FIXTURE"
     BODY="$FIXTURE_MARK. Documentation-only payload under docs/update-proposals/validation/. Do not merge; do not use for publication."

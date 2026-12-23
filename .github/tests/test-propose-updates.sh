@@ -237,11 +237,11 @@ prepare_fake_remote() {
   git config --global --add safe.directory "$REPO_ROOT" 2>/dev/null || true
   git config --global --add safe.directory "$REPO_ROOT/.git" 2>/dev/null || true
   git clone -q --bare "$REPO_ROOT" "$FAKE_REMOTE"
-  # ensure a stable `main` ref exists in the fake remote even when the
-  # source checkout is detached/shallow
-  if ! git --git-dir="$FAKE_REMOTE" rev-parse --verify refs/heads/main >/dev/null 2>&1; then
-    git --git-dir="$FAKE_REMOTE" branch -f main HEAD
-  fi
+  # Pin the fake remote's `main` to the current checkout (HEAD): in CI the
+  # checkout is a detached/shallow merge ref, and locally the local main
+  # branch may lag behind the feature branch under test. Proposal branches
+  # must be based on the tree under test.
+  git --git-dir="$FAKE_REMOTE" branch -f main HEAD 2>/dev/null || true
   git clone -q "$FAKE_REMOTE" "$WORKDIR/wt"
   git -C "$WORKDIR/wt" config --global --add safe.directory "$WORKDIR/wt" 2>/dev/null || true
   git -C "$WORKDIR/wt" fetch -q origin main:refs/remotes/origin/main 2>/dev/null || true
@@ -489,6 +489,124 @@ if [[ ! -f "$OUT_C/docs/update-proposals/README.md" ]] \
   ok "no non-validation files created outside the validation namespace"
 else
   bad "non-validation files leaked into docs/"
+fi
+
+# ---------------------------------------------------------------------------
+# local payload bump (verified UPDATE_AVAILABLE on a local package)
+# ---------------------------------------------------------------------------
+# the push-denial fixture above installs a failing `git` stub on PATH; drop
+# it so the remaining push tests exercise real git against the fake remote
+rm -f "$WORKDIR/git"
+
+note "propose: branch identity ignores volatile fields (checked_at/note)"
+jq 'map(.checked_at = "2026-11-07T12:34:56Z" | .note = "rescheduled")' \
+  "$WORKDIR/report.json" > "$WORKDIR/report-rechecked.json"
+OUT_R1="$WORKDIR/out-r1"
+OUT_R2="$WORKDIR/out-r2"
+bash "$REPO_ROOT/.github/scripts/propose-updates.sh" \
+  --report "$WORKDIR/report.json" --outdir "$OUT_R1" >/dev/null 2>&1
+bash "$REPO_ROOT/.github/scripts/propose-updates.sh" \
+  --report "$WORKDIR/report-rechecked.json" --outdir "$OUT_R2" >/dev/null 2>&1
+BR_R1=$(jq -r '.branch' "$OUT_R1/proposal-plan.json")
+BR_R2=$(jq -r '.branch' "$OUT_R2/proposal-plan.json")
+if [[ -n "$BR_R1" && "$BR_R1" == "$BR_R2" ]]; then
+  ok "checked_at/note changes do not alter the proposal branch"
+else
+  bad "volatile fields changed branch: $BR_R1 vs $BR_R2"
+fi
+
+NEW_SHA="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+PKG="plymouth-theme-88kbleirad-intro"
+cat > "$WORKDIR/local-bump.json" <<JSON
+[
+  {"package":"$PKG","current_version":"1.0","current_epoch":"","current_release":"2",
+   "upstream_version":"1.1",
+   "upstream_url":"https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/$PKG-1.1-frames.tar.zst",
+   "update_type":"UPDATE_AVAILABLE","package_type":"local","source_kind":"release-asset",
+   "source_reference":"$PKG-1.1-frames.tar.zst","rebuild_required":true,
+   "risk_level":"medium","recommended_action":"review PR proposal","probe_ok":true,
+   "upstream_sha256":"$NEW_SHA",
+   "upstream_changelog":"* New intro animation\n* Faster boot hold",
+   "checked_at":"2026-12-23T09:00:00Z","note":"newer payload 1.1"}
+]
+JSON
+
+note "propose: verified local payload bump edits PKGBUILD/.SRCINFO/changelog on proposal branch"
+rm -f "$WORKDIR/events-local"
+rc=0
+run_push_mock PR_STATE_FILE="$WORKDIR/events-local" \
+  -- --report "$WORKDIR/local-bump.json" --repo mock/repo --base main --push || rc=$?
+if [[ "$rc" -eq 0 ]]; then
+  ok "local bump push run exits 0"
+else
+  bad "local bump push failed (rc=$rc): $(tail -3 "$WORKDIR/push.log")"
+fi
+LB_BRANCH=$(git -C "$FAKE_REMOTE" for-each-ref --format='%(refname:short)' 'refs/heads/update-proposal/*' | head -n1)
+if [[ -n "$LB_BRANCH" ]]; then
+  ok "proposal branch pushed ($LB_BRANCH)"
+else
+  bad "no proposal branch in fake remote"
+fi
+git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/PKGBUILD" > "$WORKDIR/lb-PKGBUILD" 2>/dev/null || true
+git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/.SRCINFO" > "$WORKDIR/lb-SRCINFO" 2>/dev/null || true
+git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/$PKG.changelog" > "$WORKDIR/lb-changelog" 2>/dev/null || true
+if grep -qx 'pkgver=1.1' "$WORKDIR/lb-PKGBUILD" \
+    && grep -qx 'pkgrel=1' "$WORKDIR/lb-PKGBUILD" \
+    && grep -q "^sha256sums=('$NEW_SHA')$" "$WORKDIR/lb-PKGBUILD"; then
+  ok "PKGBUILD bumped (pkgver=1.1, pkgrel=1, verified sha256)"
+else
+  bad "PKGBUILD not bumped correctly: $(grep -E '^(pkgver|pkgrel|sha256sums)=' "$WORKDIR/lb-PKGBUILD" | tr '\n' '|')"
+fi
+if grep -qE '^[[:space:]]+pkgver = 1\.1$' "$WORKDIR/lb-SRCINFO" \
+    && grep -qE "^[[:space:]]+sha256sums = $NEW_SHA$" "$WORKDIR/lb-SRCINFO" \
+    && grep -q "$PKG-1.1-frames.tar.zst" "$WORKDIR/lb-SRCINFO" \
+    && grep -q 'pkgrel = 1$' "$WORKDIR/lb-SRCINFO"; then
+  ok ".SRCINFO regenerated for 1.1-1"
+else
+  bad ".SRCINFO not updated: $(cat "$WORKDIR/lb-SRCINFO" 2>/dev/null | tr '\n' '|')"
+fi
+if head -n1 "$WORKDIR/lb-changelog" | grep -q "^$PKG 1\.1-1 (2026-12-23)$" \
+    && grep -q '^  \* New intro animation$' "$WORKDIR/lb-changelog" \
+    && grep -q "^$PKG 1\.0-2 " "$WORKDIR/lb-changelog"; then
+  ok "changelog entry prepended from upstream changelog asset, history preserved"
+else
+  bad "changelog entry wrong: $(head -12 "$WORKDIR/lb-changelog" 2>/dev/null | tr '\n' '|')"
+fi
+CHANGED="$(git -C "$FAKE_REMOTE" diff --name-only main.."$LB_BRANCH" | LC_ALL=C sort | tr '\n' ' ')"
+EXPECTED_CHANGED="docs/update-proposals/README.md docs/update-proposals/$PKG.md docs/update-proposals/proposal-plan.json $PKG/.SRCINFO $PKG/PKGBUILD $PKG/$PKG.changelog "
+if [[ "$CHANGED" == "$EXPECTED_CHANGED" ]]; then
+  ok "proposal branch diff is exactly proposal docs + verified package files"
+else
+  bad "unexpected changed paths: $CHANGED"
+fi
+
+note "propose: rerun on the same proposal branch is idempotent (no duplicate entry)"
+rm -f "$WORKDIR/events-local2"
+rc=0
+( cd "$WORKDIR/wt" \
+  && PATH="$WORKDIR:$PATH" \
+  GH_TOKEN=fake-token GITHUB_REPOSITORY=mock/repo GITHUB_WORKSPACE="$WORKDIR/wt" \
+  PR_STATE_FILE="$WORKDIR/events-local2" \
+  bash "$REPO_ROOT/.github/scripts/propose-updates.sh" \
+    --report "$WORKDIR/local-bump.json" --repo mock/repo --base main --push \
+    > "$WORKDIR/push-local2.log" 2>&1 ) || rc=$?
+ENTRY_COUNT=$(git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/$PKG.changelog" 2>/dev/null | grep -c "^$PKG 1\.1-1 " || true)
+if [[ "$rc" -eq 0 && "$ENTRY_COUNT" -eq 1 ]]; then
+  ok "rerun leaves a single 1.1-1 changelog entry and exits 0"
+else
+  bad "rerun not idempotent (rc=$rc entries=$ENTRY_COUNT): $(tail -3 "$WORKDIR/push-local2.log")"
+fi
+
+note "propose: local UPDATE_AVAILABLE without verified sha256 never edits PKGBUILD"
+jq 'map(.upstream_sha256 = "")' "$WORKDIR/local-bump.json" > "$WORKDIR/local-nosha.json"
+rc=0
+run_push_mock -- --report "$WORKDIR/local-nosha.json" --repo mock/repo --base main --push || rc=$?
+N_SHA_BRANCH=$(git -C "$FAKE_REMOTE" for-each-ref --format='%(refname:short)' 'refs/heads/update-proposal/*' | head -n1)
+NS_CHANGED="$(git -C "$FAKE_REMOTE" diff --name-only main.."$N_SHA_BRANCH" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')"
+if [[ "$rc" -eq 0 && "$NS_CHANGED" == "docs/update-proposals/README.md docs/update-proposals/$PKG.md docs/update-proposals/proposal-plan.json " ]]; then
+  ok "missing checksum -> docs-only proposal (no PKGBUILD edits)"
+else
+  bad "unverified local bump edited package files (rc=$rc): $NS_CHANGED"
 fi
 
 # ---------------------------------------------------------------------------
