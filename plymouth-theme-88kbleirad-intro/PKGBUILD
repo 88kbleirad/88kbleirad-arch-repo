@@ -1,8 +1,8 @@
 # Maintainer: 88kbleirad <88kbleirad@users.noreply.github.com>
 
 pkgname=plymouth-theme-88kbleirad-intro
-pkgver=1.0
-pkgrel=2
+pkgver=1.1
+pkgrel=1
 pkgdesc="88KBLEIRAD intro animation theme for Plymouth (471-frame 1920x1080 60 fps BMP sequence)"
 arch=('any')
 url="https://github.com/88kbleirad/88kbleirad-arch-repo"

@@ -1,0 +1,27 @@
+{
+  "branch": "update-proposal/ac6064bce0978bcf4b3cc7e5a57a69d32409fa91",
+  "proposals": [
+    {
+      "package": "plymouth-theme-88kbleirad-intro",
+      "current_version": "1.0",
+      "current_epoch": "",
+      "current_release": "2",
+      "upstream_version": "1.1",
+      "upstream_url": "https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/plymouth-theme-88kbleirad-intro-1.1-frames.tar.zst",
+      "update_type": "UPDATE_AVAILABLE",
+      "package_type": "local",
+      "source_kind": "release-asset",
+      "source_reference": "plymouth-theme-88kbleirad-intro-1.1-frames.tar.zst",
+      "rebuild_required": true,
+      "risk_level": "medium",
+      "recommended_action": "review PR proposal",
+      "probe_ok": true,
+      "probe_error": "",
+      "upstream_sha256": "3e0f6af4f9048fc2d47db10178f60c5a1b9aa11e249c10b7fb0ab3ef2d13af0b",
+      "upstream_changelog": "* Rebuilt payload from 88KBLEIRAD-Intro-V6.mp4 (471 frames, 1920x1080 60 fps, 24-bit BMP), pixel-identical to 1.0.\n* Verified the automated update flow end-to-end: payload asset on the sources release -> update detection -> update-proposal PR -> signed release.",
+      "checked_at": "2026-12-23T12:36:08Z",
+      "note": "newer payload 1.1 (plymouth-theme-88kbleirad-intro-1.1-frames.tar.zst)"
+    }
+  ],
+  "update_count": 1
+}

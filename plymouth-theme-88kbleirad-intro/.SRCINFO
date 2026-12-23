@@ -1,14 +1,14 @@
 pkgbase = plymouth-theme-88kbleirad-intro
 	pkgdesc = 88KBLEIRAD intro animation theme for Plymouth (471-frame 1920x1080 60 fps BMP sequence)
-	pkgver = 1.0
-	pkgrel = 2
+	pkgver = 1.1
+	pkgrel = 1
 	url = https://github.com/88kbleirad/88kbleirad-arch-repo
 	install = plymouth-theme-88kbleirad-intro.install
 	changelog = plymouth-theme-88kbleirad-intro.changelog
 	arch = any
 	license = custom
 	depends = plymouth
-	source = plymouth-theme-88kbleirad-intro-1.0-frames.tar.zst::https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/plymouth-theme-88kbleirad-intro-1.0-frames.tar.zst
+	source = plymouth-theme-88kbleirad-intro-1.1-frames.tar.zst::https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/plymouth-theme-88kbleirad-intro-1.1-frames.tar.zst
 	sha256sums = 3e0f6af4f9048fc2d47db10178f60c5a1b9aa11e249c10b7fb0ab3ef2d13af0b
 
 pkgname = plymouth-theme-88kbleirad-intro
