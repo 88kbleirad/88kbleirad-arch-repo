@@ -21,6 +21,17 @@ which sets `Theme=88kbleirad-intro` in `/etc/plymouth/plymouthd.conf` and
 rebuilds the initramfs (`mkinitcpio --allpresets`), because the plymouth
 initcpio hook embeds the theme directory. No extra manual step is needed.
 
+## Changelog
+
+The package carries `changelog=plymouth-theme-88kbleirad-intro.changelog`
+(pacman metadata, also installed as `/usr/share/doc/plymouth-theme-88kbleirad-intro/CHANGELOG`).
+View it any time with:
+
+    pacman -Qc plymouth-theme-88kbleirad-intro
+
+`post_install` and `post_upgrade` print the "What's changed" section for the
+installed version right after the package is installed/updated.
+
 ## Source payload
 
 The source tarball is the prebuilt frame set (exact bytes of the known-good
@@ -39,10 +50,21 @@ to the verified theme.
 
 ## Update flow
 
-Change the theme -> bump `pkgrel` (or `pkgver`) -> re-upload the payload to
-the `sources` release (new filename) -> update `source`/`sha256sums` ->
-commit/merge -> dispatch the signed production workflow -> clients get it
-with `pacman -Syu`.
+1. Produce the new frames and upload the payload to the `sources` release as
+   `plymouth-theme-88kbleirad-intro-<newver>-frames.tar.zst`.
+   Optionally upload a sibling `plymouth-theme-88kbleirad-intro-<newver>.changelog`
+   with human-readable notes for the new version.
+2. The Package Lifecycle workflow (`check-updates.yml`) detects the newer
+   payload asset from the `sources` release (vercmp over asset names,
+   sha256 from the GitHub asset digest) and reports `UPDATE_AVAILABLE`.
+3. Dispatch `check-updates.yml` with `open-pr=true`: the `propose` job
+   creates/updates the parallel branch `update-proposal/<hash>` and opens a
+   PR that bumps `pkgver`/`pkgrel`, `sha256sums`, `.SRCINFO` and prepends
+   the changelog entry (from the `.changelog` asset when present, otherwise
+   the verified asset name + sha256).
+4. Review and merge the PR, then dispatch `build-release.yml` (production,
+   signed) for `plymouth-theme-88kbleirad-intro`; clients get the update
+   with `pacman -Syu`.
 
 ## Rollback / uninstall notes
 

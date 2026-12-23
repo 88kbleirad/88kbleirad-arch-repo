@@ -1,0 +1,8 @@
+plymouth-theme-88kbleirad-intro 1.0-2 (2026-12-23)
+  * Add pacman changelog metadata (changelog= in PKGBUILD) so `pacman -Qc plymouth-theme-88kbleirad-intro` shows the history.
+  * post_install/post_upgrade now print the change summary for the installed version.
+  * Source URL is derived from ${pkgname}/${pkgver} so a payload update only bumps pkgver and sha256sums.
+
+plymouth-theme-88kbleirad-intro 1.0-1 (2026-12-23)
+  * Initial packaged release: 471-frame 1920x1080 60 fps 24-bit BMP theme.
+  * Source payload: plymouth-theme-88kbleirad-intro-1.0-frames.tar.zst (sha256 3e0f6af4f9048fc2d47db10178f60c5a1b9aa11e249c10b7fb0ab3ef2d13af0b).

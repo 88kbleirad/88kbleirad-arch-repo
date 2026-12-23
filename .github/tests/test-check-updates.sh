@@ -599,6 +599,80 @@ else
   bad "nosha pkgver misclassified: $(jq -r '.[0].update_type' "$WORKDIR/report.json")"
 fi
 
+# ---------------------------------------------------------------------------
+# Local payload convention: release asset <pkg>-<ver>-frames.tar.zst
+# ---------------------------------------------------------------------------
+note "lifecycle: local payload asset version + sha256 + changelog"
+mkdir -p "$WORKDIR/payload-pkg"
+cat > "$WORKDIR/payload-pkg/PKGBUILD" <<'PB'
+pkgname=payload-pkg
+pkgver=1.0
+pkgrel=1
+url="https://github.com/owner/repo"
+changelog=payload-pkg.changelog
+source=("${pkgname}-${pkgver}-frames.tar.zst::${url}/releases/download/sources/${pkgname}-${pkgver}-frames.tar.zst")
+sha256sums=('old')
+PB
+
+SHA_110=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+SHA_12=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+SHA_10=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+PAYLOAD_RELEASE='{"assets":[
+ {"name":"payload-pkg-1.0-frames.tar.zst","digest":"sha256:'"$SHA_10"'","browser_download_url":"https://github.com/owner/repo/releases/download/sources/payload-pkg-1.0-frames.tar.zst"},
+ {"name":"payload-pkg-1.2-frames.tar.zst","digest":"sha256:'"$SHA_12"'","browser_download_url":"https://github.com/owner/repo/releases/download/sources/payload-pkg-1.2-frames.tar.zst"},
+ {"name":"payload-pkg-1.10-frames.tar.zst","digest":"sha256:'"$SHA_110"'","browser_download_url":"https://github.com/owner/repo/releases/download/sources/payload-pkg-1.10-frames.tar.zst"},
+ {"name":"payload-pkg-1.10.changelog","browser_download_url":"https://example.invalid/payload-pkg-1.10.changelog"}
+]}'
+run_check_mock payload-pkg "$WORKDIR" \
+  MOCK_PROBE_PAYLOAD_RELEASE_JSON="$PAYLOAD_RELEASE" \
+  MOCK_PROBE_PAYLOAD_CHANGELOG_TEXT='* New intro frames' >/dev/null
+if jq -e --arg sha "$SHA_110" \
+    '.[0].update_type == "UPDATE_AVAILABLE"
+     and .[0].upstream_version == "1.10"
+     and .[0].upstream_sha256 == $sha
+     and .[0].source_reference == "payload-pkg-1.10-frames.tar.zst"
+     and .[0].upstream_changelog == "* New intro frames"
+     and .[0].package_type == "local"
+     and .[0].source_kind == "release-asset"
+     and .[0].rebuild_required == true' \
+    "$WORKDIR/report.json" >/dev/null 2>&1; then
+  ok "vercmp selects 1.10 over 1.2, digest + changelog asset collected"
+else
+  bad "payload probe wrong: $(jq -c '.[0] | {t:.update_type,v:.upstream_version,s:.upstream_sha256,ref:.source_reference,c:.upstream_changelog,pt:.package_type,sk:.source_kind}' "$WORKDIR/report.json" 2>/dev/null)"
+fi
+
+note "lifecycle: local payload current version -> UP_TO_DATE"
+run_check_mock payload-pkg "$WORKDIR" \
+  MOCK_PROBE_PAYLOAD_RELEASE_JSON='{"assets":[
+    {"name":"payload-pkg-1.0-frames.tar.zst","digest":"sha256:'"$SHA_10"'","browser_download_url":"https://github.com/owner/repo/releases/download/sources/payload-pkg-1.0-frames.tar.zst"}
+  ]}' >/dev/null
+if jq -e '.[0].update_type == "UP_TO_DATE" and .[0].upstream_version == "1.0"' \
+    "$WORKDIR/report.json" >/dev/null 2>&1; then
+  ok "current payload matches latest asset -> UP_TO_DATE"
+else
+  bad "payload up-to-date wrong: $(jq -c '.[0] | {t:.update_type,v:.upstream_version}' "$WORKDIR/report.json" 2>/dev/null)"
+fi
+
+note "lifecycle: local payload without asset digest is high-risk manual review"
+run_check_mock payload-pkg "$WORKDIR" \
+  MOCK_PROBE_PAYLOAD_RELEASE_JSON='{"assets":[
+    {"name":"payload-pkg-1.1-frames.tar.zst","browser_download_url":"https://github.com/owner/repo/releases/download/sources/payload-pkg-1.1-frames.tar.zst"}
+  ]}' >/dev/null
+if jq -e '.[0].update_type == "UPDATE_AVAILABLE" and .[0].upstream_sha256 == "" and .[0].risk_level == "high" and (.[0].note | contains("sha256 digest unavailable"))' \
+    "$WORKDIR/report.json" >/dev/null 2>&1; then
+  ok "missing digest never invents a checksum (high risk)"
+else
+  bad "missing digest handling wrong: $(jq -c '.[0] | {t:.update_type,sha:.upstream_sha256,r:.risk_level,n:.note}' "$WORKDIR/report.json" 2>/dev/null)"
+fi
+
+note "lifecycle: local payload release 404 -> UPSTREAM_UNAVAILABLE"
+run_check_mock payload-pkg "$WORKDIR" MOCK_PROBE_PAYLOAD_RELEASE_STATUS=404 >/dev/null
+if jq -e '.[0].update_type == "UPSTREAM_UNAVAILABLE"' "$WORKDIR/report.json" >/dev/null 2>&1; then
+  ok "missing source release tag is UPSTREAM_UNAVAILABLE"
+else
+  bad "payload 404 misclassified: $(jq -r '.[0].update_type' "$WORKDIR/report.json" 2>/dev/null)"
+fi
+
 note "lifecycle: discovery from packages.txt (no hardcoded package count)"
 # discovery must read the real packages.txt and include local: entries.
 # Probes are mocked so the check is offline and deterministic.

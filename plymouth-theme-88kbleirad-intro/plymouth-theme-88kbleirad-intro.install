@@ -1,13 +1,35 @@
+_pkgname=plymouth-theme-88kbleirad-intro
+_changelog=/usr/share/doc/${_pkgname}/CHANGELOG
+
+_print_changelog() {
+  # $1 = version (e.g. 1.0-2); print the matching section of CHANGELOG
+  [ -r "$_changelog" ] || return 0
+  [ -n "${1:-}" ] || return 0
+  command -v awk >/dev/null 2>&1 || return 0
+  awk -v pkg="$_pkgname" -v ver="$1" '
+    index($0, pkg " " ver " ") == 1 { show = 1; print; next }
+    show && /^[^ ]+ [^ ]+ / && index($0, pkg " ") != 1 { exit }
+    show && index($0, pkg " ") == 1 { exit }
+    show { print }
+  ' "$_changelog"
+}
+
 post_install() {
   # Select the theme in /etc/plymouth/plymouthd.conf and rebuild every
   # initramfs (the plymouth hook copies the whole theme directory at build time).
   plymouth-set-default-theme -R 88kbleirad-intro
+  echo "==> Changes in ${_pkgname} ${1:-}:"
+  _print_changelog "$1" || true
 }
 
 post_upgrade() {
+  # $1 = new version, $2 = previous version
   # Rebuild only when this theme is still the active one; never override a
   # theme the administrator picked afterwards.
   if [ "$(plymouth-set-default-theme)" = "88kbleirad-intro" ]; then
     plymouth-set-default-theme -R 88kbleirad-intro
   fi
+  echo "==> ${_pkgname} updated: ${2:-?} -> ${1:-?}"
+  echo "==> What's changed in ${1:-}:"
+  _print_changelog "$1" || true
 }
