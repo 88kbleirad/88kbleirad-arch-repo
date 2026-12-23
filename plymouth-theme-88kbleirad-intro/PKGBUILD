@@ -1,0 +1,23 @@
+# Maintainer: 88kbleirad <88kbleirad@users.noreply.github.com>
+
+pkgname=plymouth-theme-88kbleirad-intro
+pkgver=1.0
+pkgrel=1
+pkgdesc="88KBLEIRAD intro animation theme for Plymouth (471-frame 1920x1080 60 fps BMP sequence)"
+arch=('any')
+url="https://github.com/88kbleirad/88kbleirad-arch-repo"
+license=('custom')
+depends=('plymouth')
+install=plymouth-theme-88kbleirad-intro.install
+# Prebuilt, verified frame payload (exact bytes of the known-good theme).
+# Hosted as an asset of the 'sources' release tag; see README.md in this directory.
+source=("${pkgname}-${pkgver}-frames.tar.zst::https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/plymouth-theme-88kbleirad-intro-1.0-frames.tar.zst")
+sha256sums=('3e0f6af4f9048fc2d47db10178f60c5a1b9aa11e249c10b7fb0ab3ef2d13af0b')
+
+package() {
+  install -d "$pkgdir/usr/share/plymouth/themes"
+  # Hardlink instead of copy: the 471 full-HD BMP frames are 2.8 GB and
+  # $srcdir/$pkgdir share the build filesystem.
+  cp -al 88kbleirad-intro "$pkgdir/usr/share/plymouth/themes/"
+  install -Dm644 "${startdir}/README.md" "$pkgdir/usr/share/doc/${pkgname}/README.md"
+}

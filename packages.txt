@@ -83,3 +83,6 @@ python-aiohttp-cors
 # Onboarding batch 6 (on-demand selection; staging first)
 lua-lgi-git
 mihomo
+
+# Local package: Plymouth boot theme (source payload on the 'sources' release)
+local:plymouth-theme-88kbleirad-intro

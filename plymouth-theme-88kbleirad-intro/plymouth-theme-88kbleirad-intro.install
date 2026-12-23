@@ -1,0 +1,13 @@
+post_install() {
+  # Select the theme in /etc/plymouth/plymouthd.conf and rebuild every
+  # initramfs (the plymouth hook copies the whole theme directory at build time).
+  plymouth-set-default-theme -R 88kbleirad-intro
+}
+
+post_upgrade() {
+  # Rebuild only when this theme is still the active one; never override a
+  # theme the administrator picked afterwards.
+  if [ "$(plymouth-set-default-theme)" = "88kbleirad-intro" ]; then
+    plymouth-set-default-theme -R 88kbleirad-intro
+  fi
+}
