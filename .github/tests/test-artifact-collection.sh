@@ -169,20 +169,20 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 14,
   "artifacts": [
-    {"id":1111,"name":"metrics-snapshot","workflow_run":{"id":1111},"expired":false,"created_at":"2026-11-06T09:10:00Z","expires_at":"2026-12-06T09:10:00Z"},
-    {"id":1001,"name":"health-report-repository","workflow_run":{"id":1001},"expired":false,"created_at":"2026-11-06T08:45:00Z","expires_at":"2026-12-06T08:45:00Z"},
-    {"id":1000,"name":"update-report","workflow_run":{"id":1000},"expired":false,"created_at":"2026-11-06T08:30:00Z","expires_at":"2026-12-06T08:30:00Z"},
-    {"id":999,"name":"update-report","workflow_run":{"id":999},"expired":false,"created_at":"2026-11-06T08:00:00Z","expires_at":"2026-12-06T08:00:00Z"},
-    {"id":890,"name":"health-report-repository","workflow_run":{"id":890},"expired":false,"created_at":"2026-11-06T07:00:00Z","expires_at":"2026-12-06T07:00:00Z"},
+    {"id":1111,"name":"metrics-snapshot","workflow_run":{"id":1111},"expired":false,"created_at":"2026-11-06T09:10:00Z","expires_at":"2099-12-06T09:10:00Z"},
+    {"id":1001,"name":"health-report-repository","workflow_run":{"id":1001},"expired":false,"created_at":"2026-11-06T08:45:00Z","expires_at":"2099-12-06T08:45:00Z"},
+    {"id":1000,"name":"update-report","workflow_run":{"id":1000},"expired":false,"created_at":"2026-11-06T08:30:00Z","expires_at":"2099-12-06T08:30:00Z"},
+    {"id":999,"name":"update-report","workflow_run":{"id":999},"expired":false,"created_at":"2026-11-06T08:00:00Z","expires_at":"2099-12-06T08:00:00Z"},
+    {"id":890,"name":"health-report-repository","workflow_run":{"id":890},"expired":false,"created_at":"2026-11-06T07:00:00Z","expires_at":"2099-12-06T07:00:00Z"},
     {"id":888,"name":"health-report-repository","workflow_run":{"id":888},"expired":true,"created_at":"2026-11-06T06:00:00Z","expires_at":"2026-10-01T00:00:00Z"},
-    {"id":777,"name":"run-metrics-42161541158","workflow_run":{"id":777},"expired":false,"created_at":"2026-11-05T11:00:00Z","expires_at":"2026-12-05T11:00:00Z"},
-    {"id":666,"name":"publish-summary-repository","workflow_run":{"id":666},"expired":false,"created_at":"2026-11-05T10:00:00Z","expires_at":"2026-12-05T10:00:00Z"},
-    {"id":555,"name":"metrics-snapshot","workflow_run":{"id":555},"expired":false,"created_at":"2026-11-06T09:00:00Z","expires_at":"2026-12-06T09:00:00Z"},
-    {"id":444,"name":"metrics-snapshot","workflow_run":{"id":444},"expired":false,"created_at":"2026-11-02T10:00:00Z","expires_at":"2026-12-02T10:00:00Z"},
-    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2026-12-03T10:00:00Z"},
-    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2026-12-04T11:00:00Z"},
-    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2026-12-04T10:00:00Z"},
-    {"id":1,"name":"pkg-beautyline","workflow_run":{"id":1},"expired":false,"created_at":"2026-11-01T00:00:00Z","expires_at":"2026-12-01T00:00:00Z"}
+    {"id":777,"name":"run-metrics-42161541158","workflow_run":{"id":777},"expired":false,"created_at":"2026-11-05T11:00:00Z","expires_at":"2099-12-05T11:00:00Z"},
+    {"id":666,"name":"publish-summary-repository","workflow_run":{"id":666},"expired":false,"created_at":"2026-11-05T10:00:00Z","expires_at":"2099-12-05T10:00:00Z"},
+    {"id":555,"name":"metrics-snapshot","workflow_run":{"id":555},"expired":false,"created_at":"2026-11-06T09:00:00Z","expires_at":"2099-12-06T09:00:00Z"},
+    {"id":444,"name":"metrics-snapshot","workflow_run":{"id":444},"expired":false,"created_at":"2026-11-02T10:00:00Z","expires_at":"2099-12-02T10:00:00Z"},
+    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2099-12-03T10:00:00Z"},
+    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2099-12-04T11:00:00Z"},
+    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2099-12-04T10:00:00Z"},
+    {"id":1,"name":"pkg-beautyline","workflow_run":{"id":1},"expired":false,"created_at":"2026-11-01T00:00:00Z","expires_at":"2099-12-01T00:00:00Z"}
   ]
 }
 JSON
@@ -340,9 +340,9 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 3,
   "artifacts": [
-    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2026-12-03T10:00:00Z"},
-    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2026-12-04T11:00:00Z"},
-    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2026-12-04T10:00:00Z"}
+    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2099-12-03T10:00:00Z"},
+    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2099-12-04T11:00:00Z"},
+    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2099-12-04T10:00:00Z"}
   ]
 }
 JSON
@@ -372,7 +372,7 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 1,
   "artifacts": [
-    {"id":1,"name":"pkg-beautyline","workflow_run":{"id":1},"expired":false,"created_at":"2026-11-01T00:00:00Z","expires_at":"2026-12-01T00:00:00Z"}
+    {"id":1,"name":"pkg-beautyline","workflow_run":{"id":1},"expired":false,"created_at":"2026-11-01T00:00:00Z","expires_at":"2099-12-01T00:00:00Z"}
   ]
 }
 JSON
@@ -397,9 +397,9 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 3,
   "artifacts": [
-    {"id":1001,"name":"health-report-repository","workflow_run":{"id":1001},"expired":false,"created_at":"2026-11-06T08:45:00Z","expires_at":"2026-12-06T08:45:00Z"},
-    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2026-12-04T11:00:00Z"},
-    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2026-12-03T10:00:00Z"}
+    {"id":1001,"name":"health-report-repository","workflow_run":{"id":1001},"expired":false,"created_at":"2026-11-06T08:45:00Z","expires_at":"2099-12-06T08:45:00Z"},
+    {"id":222,"name":"health-report-repository-v4-test","workflow_run":{"id":222},"expired":false,"created_at":"2026-11-04T11:00:00Z","expires_at":"2099-12-04T11:00:00Z"},
+    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2099-12-03T10:00:00Z"}
   ]
 }
 JSON
@@ -424,8 +424,8 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 2,
   "artifacts": [
-    {"id":999,"name":"update-report","workflow_run":{"id":999},"expired":false,"created_at":"2026-11-06T08:00:00Z","expires_at":"2026-12-06T08:00:00Z"},
-    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2026-12-04T10:00:00Z"}
+    {"id":999,"name":"update-report","workflow_run":{"id":999},"expired":false,"created_at":"2026-11-06T08:00:00Z","expires_at":"2099-12-06T08:00:00Z"},
+    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2099-12-04T10:00:00Z"}
   ]
 }
 JSON
@@ -461,9 +461,9 @@ cat > "$API/artifacts.json" <<'JSON'
 {
   "total_count": 3,
   "artifacts": [
-    {"id":444,"name":"metrics-snapshot","workflow_run":{"id":444},"expired":false,"created_at":"2026-11-02T10:00:00Z","expires_at":"2026-12-02T10:00:00Z"},
-    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2026-12-03T10:00:00Z"},
-    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2026-12-04T10:00:00Z"}
+    {"id":444,"name":"metrics-snapshot","workflow_run":{"id":444},"expired":false,"created_at":"2026-11-02T10:00:00Z","expires_at":"2099-12-02T10:00:00Z"},
+    {"id":333,"name":"update-report","workflow_run":{"id":333},"expired":false,"created_at":"2026-11-03T10:00:00Z","expires_at":"2099-12-03T10:00:00Z"},
+    {"id":111,"name":"health-report-repository","workflow_run":{"id":111},"expired":false,"created_at":"2026-11-04T10:00:00Z","expires_at":"2099-12-04T10:00:00Z"}
   ]
 }
 JSON
