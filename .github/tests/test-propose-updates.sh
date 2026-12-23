@@ -517,17 +517,21 @@ fi
 
 NEW_SHA="dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
 PKG="plymouth-theme-88kbleirad-intro"
+# derive the bump target from the package's current pkgver: the test must
+# keep passing when a proposal PR itself has already bumped this package
+BASE_VER=$(awk -F= '/^pkgver=/{print $2; exit}' "$REPO_ROOT/$PKG/PKGBUILD")
+NEW_VER="${BASE_VER}.99"
 cat > "$WORKDIR/local-bump.json" <<JSON
 [
-  {"package":"$PKG","current_version":"1.0","current_epoch":"","current_release":"2",
-   "upstream_version":"1.1",
-   "upstream_url":"https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/$PKG-1.1-frames.tar.zst",
+  {"package":"$PKG","current_version":"$BASE_VER","current_epoch":"","current_release":"2",
+   "upstream_version":"$NEW_VER",
+   "upstream_url":"https://github.com/88kbleirad/88kbleirad-arch-repo/releases/download/sources/$PKG-$NEW_VER-frames.tar.zst",
    "update_type":"UPDATE_AVAILABLE","package_type":"local","source_kind":"release-asset",
-   "source_reference":"$PKG-1.1-frames.tar.zst","rebuild_required":true,
+   "source_reference":"$PKG-$NEW_VER-frames.tar.zst","rebuild_required":true,
    "risk_level":"medium","recommended_action":"review PR proposal","probe_ok":true,
    "upstream_sha256":"$NEW_SHA",
    "upstream_changelog":"* New intro animation\n* Faster boot hold",
-   "checked_at":"2026-12-23T09:00:00Z","note":"newer payload 1.1"}
+   "checked_at":"2026-12-23T09:00:00Z","note":"newer payload $NEW_VER"}
 ]
 JSON
 
@@ -550,24 +554,24 @@ fi
 git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/PKGBUILD" > "$WORKDIR/lb-PKGBUILD" 2>/dev/null || true
 git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/.SRCINFO" > "$WORKDIR/lb-SRCINFO" 2>/dev/null || true
 git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/$PKG.changelog" > "$WORKDIR/lb-changelog" 2>/dev/null || true
-if grep -qx 'pkgver=1.1' "$WORKDIR/lb-PKGBUILD" \
-    && grep -qx 'pkgrel=1' "$WORKDIR/lb-PKGBUILD" \
-    && grep -q "^sha256sums=('$NEW_SHA')$" "$WORKDIR/lb-PKGBUILD"; then
-  ok "PKGBUILD bumped (pkgver=1.1, pkgrel=1, verified sha256)"
+if grep -Fqx "pkgver=$NEW_VER" "$WORKDIR/lb-PKGBUILD" \
+    && grep -Fqx 'pkgrel=1' "$WORKDIR/lb-PKGBUILD" \
+    && grep -Fqx "sha256sums=('$NEW_SHA')" "$WORKDIR/lb-PKGBUILD"; then
+  ok "PKGBUILD bumped (pkgver=$NEW_VER, pkgrel=1, verified sha256)"
 else
   bad "PKGBUILD not bumped correctly: $(grep -E '^(pkgver|pkgrel|sha256sums)=' "$WORKDIR/lb-PKGBUILD" | tr '\n' '|')"
 fi
-if grep -qE '^[[:space:]]+pkgver = 1\.1$' "$WORKDIR/lb-SRCINFO" \
-    && grep -qE "^[[:space:]]+sha256sums = $NEW_SHA$" "$WORKDIR/lb-SRCINFO" \
-    && grep -q "$PKG-1.1-frames.tar.zst" "$WORKDIR/lb-SRCINFO" \
-    && grep -q 'pkgrel = 1$' "$WORKDIR/lb-SRCINFO"; then
-  ok ".SRCINFO regenerated for 1.1-1"
+if grep -Fqx "$(printf '\tpkgver = %s' "$NEW_VER")" "$WORKDIR/lb-SRCINFO" \
+    && grep -Fqx "$(printf '\tsha256sums = %s' "$NEW_SHA")" "$WORKDIR/lb-SRCINFO" \
+    && grep -Fq "$PKG-$NEW_VER-frames.tar.zst" "$WORKDIR/lb-SRCINFO" \
+    && grep -Fqx "$(printf '\tpkgrel = 1')" "$WORKDIR/lb-SRCINFO"; then
+  ok ".SRCINFO regenerated for $NEW_VER-1"
 else
   bad ".SRCINFO not updated: $(cat "$WORKDIR/lb-SRCINFO" 2>/dev/null | tr '\n' '|')"
 fi
-if head -n1 "$WORKDIR/lb-changelog" | grep -q "^$PKG 1\.1-1 (2026-12-23)$" \
-    && grep -q '^  \* New intro animation$' "$WORKDIR/lb-changelog" \
-    && grep -q "^$PKG 1\.0-2 " "$WORKDIR/lb-changelog"; then
+if head -n1 "$WORKDIR/lb-changelog" | grep -Fqx "$PKG $NEW_VER-1 (2026-12-23)" \
+    && grep -Fqx '  * New intro animation' "$WORKDIR/lb-changelog" \
+    && grep -q "^$PKG ${BASE_VER//./\\.}-" "$WORKDIR/lb-changelog"; then
   ok "changelog entry prepended from upstream changelog asset, history preserved"
 else
   bad "changelog entry wrong: $(head -12 "$WORKDIR/lb-changelog" 2>/dev/null | tr '\n' '|')"
@@ -590,9 +594,9 @@ rc=0
   bash "$REPO_ROOT/.github/scripts/propose-updates.sh" \
     --report "$WORKDIR/local-bump.json" --repo mock/repo --base main --push \
     > "$WORKDIR/push-local2.log" 2>&1 ) || rc=$?
-ENTRY_COUNT=$(git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/$PKG.changelog" 2>/dev/null | grep -c "^$PKG 1\.1-1 " || true)
+ENTRY_COUNT=$(git -C "$FAKE_REMOTE" show "$LB_BRANCH:$PKG/$PKG.changelog" 2>/dev/null | grep -cF "$PKG $NEW_VER-1 " || true)
 if [[ "$rc" -eq 0 && "$ENTRY_COUNT" -eq 1 ]]; then
-  ok "rerun leaves a single 1.1-1 changelog entry and exits 0"
+  ok "rerun leaves a single $NEW_VER-1 changelog entry and exits 0"
 else
   bad "rerun not idempotent (rc=$rc entries=$ENTRY_COUNT): $(tail -3 "$WORKDIR/push-local2.log")"
 fi
