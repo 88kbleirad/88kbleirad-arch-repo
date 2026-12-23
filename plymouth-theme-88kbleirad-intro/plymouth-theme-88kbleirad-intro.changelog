@@ -1,3 +1,7 @@
+plymouth-theme-88kbleirad-intro 1.1-1 (2026-12-23)
+  * Rebuilt payload from 88KBLEIRAD-Intro-V6.mp4 (471 frames, 1920x1080 60 fps, 24-bit BMP), pixel-identical to 1.0.
+  * Verified the automated update flow end-to-end: payload asset on the sources release -> update detection -> update-proposal PR -> signed release.
+
 plymouth-theme-88kbleirad-intro 1.0-2 (2026-12-23)
   * Add pacman changelog metadata (changelog= in PKGBUILD) so `pacman -Qc plymouth-theme-88kbleirad-intro` shows the history.
   * post_install/post_upgrade now print the change summary for the installed version.
