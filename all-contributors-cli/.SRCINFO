@@ -1,14 +1,14 @@
 pkgbase = all-contributors-cli
 	pkgdesc = Automate acknowledging contributors to your open source projects
-	pkgver = 7.0.0
+	pkgver = 7.2.2
 	pkgrel = 1
 	url = https://allcontributors.org/cli/
 	arch = any
 	license = MIT
 	makedepends = npm
 	depends = nodejs
-	noextract = all-contributors-cli-7.0.0.tgz
-	source = https://registry.npmjs.org/all-contributors-cli/-/all-contributors-cli-7.0.0.tgz
-	b2sums = 8fa01c78bdf5e1ed8b86c3db50b13c69a1066ccb8f79d4478f5d7bfcdccf76aba05cada0d55ac0ec6f2e27b20df8dc6eaa4a9bc10a62b61fdab447efb46b4bcf
+	noextract = cli-7.2.2.tgz
+	source = https://registry.npmjs.org/@all-contributors/cli/-/cli-7.2.2.tgz
+	b2sums = aa177fc7d349d18629e293cf2c212eca7516a8dc1e4a9c5c6a0aa9c0ab1fa51493abe9b4446b87431a2de7714283a8812b4a70e1d3ff036d22c6932823d91fea
 
 pkgname = all-contributors-cli
